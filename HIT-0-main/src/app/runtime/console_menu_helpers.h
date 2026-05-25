@@ -19,13 +19,17 @@ std::optional<int> ReadHourSlotStart(std::istream& in,
                                      std::ostream& out,
                                      const std::string& prompt = "请输入小时段起始小时：");
 std::optional<std::string> SelectDrugIdByKeyword(const core::LinkedList<domain::Drug>& drugs,
+                                                 const std::string& keyword,
+                                                 std::istream& in,
+                                                 std::ostream& out);
+std::optional<std::string> SelectDrugIdByKeyword(const core::LinkedList<domain::Drug>& drugs,
                                                  std::istream& in,
                                                  std::ostream& out,
                                                  const std::string& prompt);
 std::optional<std::vector<domain::PrescriptionItem>> ReadPrescriptionItems(const core::LinkedList<domain::Drug>& drugs,
-                                                                            const std::unordered_map<std::string, int>& drug_prices,
-                                                                            std::istream& in,
-                                                                            std::ostream& out);
+                                                                           const std::unordered_map<std::string, int>& drug_prices,
+                                                                           std::istream& in,
+                                                                           std::ostream& out);
 int ReadMoneyCents(std::istream& in,
                    std::ostream& out,
                    const std::string& prompt);

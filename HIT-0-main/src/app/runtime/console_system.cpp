@@ -100,6 +100,7 @@ bool RunDataIoMenu(RuntimeState& s,
             out << "最近一次读取摘要：\n";
             PrintFileSummaryTable(out, s.last_load_summary);
             out << "最近一次读取缺失文件数：" << s.last_load_summary.missing_files << "\n";
+            continue;
         }
 
         if (choice.value() == 5) {

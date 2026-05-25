@@ -58,6 +58,37 @@ core::OperationResult AuthService::RegisterPatientAccount(const string& patient_
     return {core::ErrorCode::kOk, patient_id};
 }
 
+core::OperationResult AuthService::ChangeCurrentPassword(const string& current_password,
+                                                         const string& new_password) {
+    if (accounts_ == nullptr) {
+        return {core::ErrorCode::kInvalidInput, "账号存储未初始化"};
+    }
+    if (!current_.has_value()) {
+        return {core::ErrorCode::kPermissionDenied, "尚未登录"};
+    }
+    if (current_password.empty() || new_password.empty()) {
+        return {core::ErrorCode::kInvalidInput, "密码不能为空"};
+    }
+    if (current_password == new_password) {
+        return {core::ErrorCode::kInvalidInput, "新密码不能与旧密码相同"};
+    }
+
+    const string current_password_md5 = Md5Hex(current_password);
+    const string new_password_md5 = Md5Hex(new_password);
+    for (domain::Account& account : *accounts_) {
+        if (account.id != current_->id) {
+            continue;
+        }
+        if (!IsMd5Hex(account.password_md5) || account.password_md5 != current_password_md5) {
+            return {core::ErrorCode::kPermissionDenied, "当前密码错误"};
+        }
+        account.password_md5 = new_password_md5;
+        current_ = account;
+        return {core::ErrorCode::kOk, "密码修改成功"};
+    }
+    return {core::ErrorCode::kNotFound, "未找到当前账号"};
+}
+
 bool AuthService::HasAccount(const string& account_id) const {
     if (accounts_ == nullptr) {
         return false;
@@ -87,13 +118,25 @@ vector<pair<int, string>> AuthService::BuildMainMenu() const {
                 {4, "inpatient"},
                 {5, "reports"},
                 {6, "data-io"},
+                {7, "doctor-management"},
+                {8, "change-password"},
                 {0, "logout"}};
     }
     if (current_->role == core::Role::kDoctor) {
         return {{1, "department-clinic"}, {2, "prescription-dispense"}, {3, "inpatient"},
-                {4, "department-reports"}, {0, "logout"}};
+                {4, "department-reports"}, {5, "change-password"}, {0, "logout"}};
     }
-    return {{1, "my-registrations"}, {2, "my-consultations"}, {3, "my-fees"}, {4, "my-inpatient"}, {5, "my-timeline"}, {0, "back"}};
+    return {{1, "my-registrations"},
+            {2, "my-consultations"},
+            {3, "my-fees"},
+            {4, "my-inpatient"},
+            {5, "my-timeline"},
+            {6, "change-password"},
+            {0, "back"}};
+}
+
+const vector<domain::Account>* AuthService::Accounts() const {
+    return accounts_;
 }
 
 optional<domain::Account> AuthService::CurrentAccount() const {

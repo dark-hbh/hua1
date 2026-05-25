@@ -76,7 +76,7 @@ bool RunInpatientMenu(RuntimeState& s,
             const string consultation_id = ReadRequiredText(in, out, "请输入看诊记录ID：");
             const string department = ReadRequiredText(in, out, "请输入住院科室代码（用于匹配该科室管理的病区）：");
             const auto ward_type = ReadWardType(in, out);
-            if (!ward_type.has_value()) return false;
+            if (!ward_type.has_value()) continue;
             string preferred_bed_id;
             if (ward_type.value() == core::WardType::kIcu) {
                 preferred_bed_id = ReadOptionalText(in, out, "请输入优先 ICU 床位编号（可选）：");
@@ -199,7 +199,7 @@ bool RunInpatientMenu(RuntimeState& s,
             const string consultation_id = ReadRequiredText(in, out, "请输入看诊记录ID：");
             const string department = ReadRequiredText(in, out, "请输入住院科室代码：");
             const auto ward_type = ReadWardType(in, out);
-            if (!ward_type.has_value()) return false;
+            if (!ward_type.has_value()) continue;
             const string preferred_bed_id = ReadOptionalText(in, out, "请输入优先床位ID（可选）：");
             const string admit_time = ReadOptionalText(in, out, "请输入入院时间（支持 YYYY-MM-DD、YYYY-MM-DD HH:MM 或 YYYY-MM-DD HH:MM:SS，可留空）：");
             const string expected_discharge = ReadOptionalText(in, out, "请输入预计出院日期（YYYY-MM-DD，可留空）：");

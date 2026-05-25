@@ -73,7 +73,6 @@ void PrintResult(ostream& out, const string& action, const core::OperationResult
     out << action << (result.Ok() ? "成功：" : "失败：") << LocalizeConsoleMessage(result.message) << "\n";
 }
 
-
 optional<int> ReadHourSlotStart(istream& in, ostream& out, const string& prompt) {
     const auto hour = ReadSignedInt(in, out, prompt);
     if (!hour.has_value()) {
@@ -97,17 +96,22 @@ int ReadMoneyCents(istream& in, ostream& out, const string& prompt) {
     }
 }
 
-
+optional<string> SelectDrugIdByKeyword(const core::LinkedList<domain::Drug>& drugs,
+                                       const string& keyword,
+                                       istream& in,
+                                       ostream& out) {
+    if (keyword.empty()) {
+        return nullopt;
+    }
+    return SelectDrugCandidateFromKeyword(keyword, drugs, in, out);
+}
 
 optional<string> SelectDrugIdByKeyword(const core::LinkedList<domain::Drug>& drugs,
                                        istream& in,
                                        ostream& out,
                                        const string& prompt) {
     const string keyword = ReadRequiredText(in, out, prompt);
-    if (keyword.empty()) {
-        return nullopt;
-    }
-    return SelectDrugCandidateFromKeyword(keyword, drugs, in, out);
+    return SelectDrugIdByKeyword(drugs, keyword, in, out);
 }
 
 optional<vector<domain::PrescriptionItem>> ReadPrescriptionItems(const core::LinkedList<domain::Drug>& drugs,
@@ -135,34 +139,29 @@ optional<vector<domain::PrescriptionItem>> ReadPrescriptionItems(const core::Lin
         item.drug_id = drug_id.value();
         item.quantity = quantity.value();
 
-        // 1. 确定药品快照名称
-        std::string drug_name;
+        string drug_name;
         for (const auto& drug : drugs) {
             if (drug.id != item.drug_id) continue;
-            if (!drug.generic_name.empty())
+            if (!drug.generic_name.empty()) {
                 drug_name = drug.generic_name;
-            else if (!drug.name.empty())
+            } else if (!drug.name.empty()) {
                 drug_name = drug.name;
-            else if (!drug.trade_name.empty())
+            } else if (!drug.trade_name.empty()) {
                 drug_name = drug.trade_name;
+            }
             break;
         }
         if (drug_name.empty()) {
-            drug_name = item.drug_id;  // 最终回退到ID
+            drug_name = item.drug_id;
         }
         item.drug_name_snapshot = drug_name;
 
-        // 2. 确定单价
         int unit_price = 0;
         const auto price_it = drug_prices.find(item.drug_id);
         if (price_it != drug_prices.end()) {
             unit_price = price_it->second;
-        }
-        else {
-            // 默认 500 分（5元），并打印警告（可选）
+        } else {
             unit_price = 500;
-            // 如果需要输出警告，可以这样写（但需要传入 ostream 参数，这里简化处理）
-            // std::cerr << "警告：药品 " << item.drug_id << " 无价格，使用默认 5 元\n";
         }
         item.unit_price_cents = unit_price;
         item.subtotal_cents = item.quantity * unit_price;
@@ -187,6 +186,5 @@ optional<vector<domain::ExamItem>> ReadExamItems(istream& in, ostream& out) {
     }
     return items;
 }
-
 
 }  // namespace hospital::app::runtime

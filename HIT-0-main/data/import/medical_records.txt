@@ -1,6 +1,12 @@
-﻿记录类型|患者ID|医生ID|科室|日期|开始小时|结束小时|是否急诊|金额分|主诉|诊断|医嘱|检查项目|药品项目|来源记录ID|时间戳
-REGISTRATION|P000001|NK001|INTERNAL|2026-04-24 08:00:00|8|9|2026-04-24 08:00:00|0|2000||1
-type|patient_id|doctor_id|department|created_at|chief_complaint|diagnosis|advice|amount_cents|active
-CONSULTATION|P000001|NK001|INTERNAL|2026-04-24 08:00:30|fever and cough|upper respiratory infection|rest at home|0|1
-type|patient_id|doctor_id|department|created_at|exam_item|exam_result|amount_cents|active
-EXAM|P000001|NK001|INTERNAL|2026-04-24 08:01:30|blood test|WBC slightly high|800|1
+﻿挂号ID|患者ID|医生ID|日期|时段|开始小时|结束小时|是否急诊|挂号状态|科室|创建时间|挂号时间|来源挂号ID|状态备注|是否有效
+REG0013|P000013|WK001|2026-05-13|MORNING|8|9|0|COMPLETED|SURGERY|2026-05-13 08:13:00|2026-05-13 08:13:00|||1
+REG0014|P000014|WK002|2026-05-14|AFTERNOON|14|15|0|COMPLETED|SURGERY|2026-05-14 08:14:00|2026-05-14 08:14:00|||1
+REG0015|P000015|WK003|2026-05-15|MORNING|8|9|0|COMPLETED|SURGERY|2026-05-15 08:15:00|2026-05-15 08:15:00|||1
+就诊ID|挂号ID|患者ID|医生ID|创建时间|主诉|诊断|医嘱|检查项目|处方ID|来源就诊ID|状态备注|是否有效
+CONS0013|REG0013|P000013|WK001|2026-05-13 08:33:00|右下腹痛伴发热恶心|急性阑尾炎|急诊行阑尾切除术，术后抗感染|BloodRoutine|RX0013|||1
+CONS0014|REG0014|P000014|WK002|2026-05-14 08:34:00|右上腹疼痛放射至右肩|胆囊结石伴胆囊炎|腹腔镜胆囊切除术，低脂饮食|ChestCT|RX0014|||1
+CONS0015|REG0015|P000015|WK003|2026-05-15 08:35:00|左下肢蚯蚓状肿物伴胀痛|下肢静脉曲张|穿弹力袜，抬高患肢，激光闭合术|ECG,LiverPanel|RX0015|||1
+检查ID|就诊ID|患者ID|医生ID|创建时间|检查项|总费用分|状态备注|是否有效
+EXAM0013|CONS0013|P000013|WK001|2026-05-13 08:43:00|BloodRoutine:5000|5000||1
+EXAM0014|CONS0014|P000014|WK002|2026-05-14 08:44:00|ChestCT:18000|18000||1
+EXAM0015|CONS0015|P000015|WK003|2026-05-15 08:45:00|ECG:8000|8000||1

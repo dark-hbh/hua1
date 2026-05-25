@@ -132,11 +132,24 @@ vector<persistence::FileRecord> RuntimeState::BuildRuntimeRecords() const {
     }
     records.push_back({"patients.txt", patient_lines});
 
-    vector<string> doctor_lines = {"医生ID|姓名|科室|职称|排班"};
+    vector<string> doctor_lines = {"医生ID|姓名|科室|职称"};
     for (const auto& doctor : doctors) {
-        doctor_lines.push_back(JoinFields({doctor.id, doctor.name, doctor.department, doctor.title, doctor.schedule}, '|'));
+        doctor_lines.push_back(JoinFields({doctor.id, doctor.name, doctor.department, doctor.title}, '|'));
     }
     records.push_back({"doctors.txt", doctor_lines});
+
+    vector<string> doctor_schedule_lines = {"医生ID|科室|日期|开始小时|结束小时|容量|是否启用"};
+    for (const auto& slot : doctor_schedule_slots) {
+        doctor_schedule_lines.push_back(JoinFields({slot.doctor_id,
+                                                    slot.department_code,
+                                                    slot.date,
+                                                    to_string(slot.start_hour),
+                                                    to_string(slot.end_hour),
+                                                    to_string(slot.capacity),
+                                                    BoolToToken(slot.active)},
+                                                   '|'));
+    }
+    records.push_back({"doctor_schedule_slots.txt", doctor_schedule_lines});
 
     vector<string> registration_lines = {"挂号ID|患者ID|医生ID|日期|时段|开始小时|结束小时|是否急诊|挂号状态|科室|创建时间|挂号时间|来源挂号ID|状态备注|是否有效"};
     for (const auto& registration : registrations) {
@@ -316,6 +329,7 @@ core::OperationResult RuntimeState::LoadFromRuntimeRecords(const vector<persiste
     vector<domain::Bed> new_beds;
     vector<domain::Patient> new_patients;
     vector<domain::Doctor> new_doctors;
+    vector<domain::DoctorHourScheduleSlot> new_doctor_schedule_slots = doctor_schedule_slots;
     vector<domain::Registration> new_registrations;
     vector<domain::Consultation> new_consultations;
     vector<domain::ExamRecord> new_exams;
@@ -362,14 +376,42 @@ core::OperationResult RuntimeState::LoadFromRuntimeRecords(const vector<persiste
                 continue;
             }
             const auto parts = SplitFields(line, '|');
-            if (parts.size() != 5) return {core::ErrorCode::kParseFailure, "doctors runtime parse failed"};
+            if (parts.size() != 4 && parts.size() != 5) return {core::ErrorCode::kParseFailure, "doctors runtime parse failed"};
             domain::Doctor doctor;
             doctor.id = parts[0];
             doctor.name = parts[1];
             doctor.department = parts[2];
             doctor.title = parts[3];
-            doctor.schedule = parts[4];
             new_doctors.push_back(doctor);
+        }
+    }
+
+    if (const auto* record = find_record("doctor_schedule_slots.txt"); record != nullptr) {
+        new_doctor_schedule_slots.clear();
+        for (size_t i = 1; i < record->lines.size(); ++i) {
+            const string& line = record->lines[i];
+            if (line.empty()) {
+                continue;
+            }
+            const auto parts = SplitFields(line, '|');
+            if (parts.size() != 7) return {core::ErrorCode::kParseFailure, "doctor schedules runtime parse failed"};
+            const auto start_hour = ParseIntToken(parts[3]);
+            const auto end_hour = ParseIntToken(parts[4]);
+            const auto capacity = ParseIntToken(parts[5]);
+            const auto active = ParseBoolToken(parts[6]);
+            if (!start_hour.has_value() || !end_hour.has_value() || !capacity.has_value() || !active.has_value() ||
+                !core::IsValidDate(parts[2]) || !core::IsValidHourSlot(start_hour.value(), end_hour.value()) || capacity.value() <= 0) {
+                return {core::ErrorCode::kParseFailure, "doctor schedules runtime state parse failed"};
+            }
+            domain::DoctorHourScheduleSlot slot;
+            slot.doctor_id = parts[0];
+            slot.department_code = parts[1];
+            slot.date = parts[2];
+            slot.start_hour = start_hour.value();
+            slot.end_hour = end_hour.value();
+            slot.capacity = capacity.value();
+            slot.active = active.value();
+            new_doctor_schedule_slots.push_back(slot);
         }
     }
 
@@ -737,6 +779,7 @@ core::OperationResult RuntimeState::LoadFromRuntimeRecords(const vector<persiste
 
     patients.assign(new_patients.begin(), new_patients.end());
     doctors.assign(new_doctors.begin(), new_doctors.end());
+    doctor_schedule_slots = move(new_doctor_schedule_slots);
     registrations.assign(new_registrations.begin(), new_registrations.end());
     consultations.assign(new_consultations.begin(), new_consultations.end());
     exams.assign(new_exams.begin(), new_exams.end());
@@ -748,6 +791,16 @@ core::OperationResult RuntimeState::LoadFromRuntimeRecords(const vector<persiste
     beds.assign(new_beds.begin(), new_beds.end());
     inpatients.assign(new_inpatients.begin(), new_inpatients.end());
     drug_prices = move(new_drug_prices);
+    registration_service.ClearDoctorSchedules();
+    for (const auto& slot : doctor_schedule_slots) {
+        registration_service.SetDoctorHourSchedule(slot.doctor_id,
+                                                   slot.department_code,
+                                                   slot.date,
+                                                   slot.start_hour,
+                                                   slot.end_hour,
+                                                   slot.capacity,
+                                                   slot.active);
+    }
     last_load_source = "data/runtime";
     detail::ReseedGeneratorFromCurrentData(this);
     detail::RefreshPatientMedicalRecordIndexes(this);
@@ -763,8 +816,13 @@ core::OperationResult RuntimeState::SaveRuntimeData() {
 }
 
 core::OperationResult RuntimeState::LoadRuntimeData() {
-    const auto records = file_store.LoadAll(RuntimeFileOrder(), &last_load_summary);
-    if (records.empty() || last_load_summary.missing_files > 0) {
+    vector<string> file_order = RuntimeFileOrder();
+    file_order.push_back("doctor_schedule_slots.txt");
+    const auto records = file_store.LoadAll(file_order, &last_load_summary);
+    const size_t base_file_count = RuntimeFileOrder().size();
+    const bool missing_optional_schedule =
+        last_load_summary.missing_files == 1 && records.size() == base_file_count;
+    if (records.empty() || (last_load_summary.missing_files > 0 && !missing_optional_schedule)) {
         last_load_source = "seed";
         return {core::ErrorCode::kNotFound, "runtime data not found"};
     }

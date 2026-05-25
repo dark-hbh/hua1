@@ -16,6 +16,7 @@ std::vector<domain::Account> BuildSeedAccounts();
 void EnsurePatientAccounts(std::vector<domain::Account>* accounts, const core::LinkedList<domain::Patient>& patients);
 void EnsureDoctorAccounts(std::vector<domain::Account>* accounts, const core::LinkedList<domain::Doctor>& doctors);
 void ApplyAccountPasswordFile(std::vector<domain::Account>* accounts);
+bool SaveAccountPasswords(const std::vector<domain::Account>& accounts);
 bool RunPatientPortalEntry(RuntimeState& state,
                            modules::auth::AuthService& auth_service,
                            std::istream& in,

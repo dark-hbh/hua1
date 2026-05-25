@@ -68,6 +68,8 @@ struct RuntimeState {
     core::OperationResult SaveRuntimeData();
     core::OperationResult LoadRuntimeData();
     core::OperationResult PersistIfEnabled();
+    core::OperationResult InitializeRuntimeFromSeed();
+    core::OperationResult EnsureAuditLogReady();
     core::OperationResult AppendAuditLog(const domain::Account* account,
                                          const std::string& action,
                                          const std::string& object_type,

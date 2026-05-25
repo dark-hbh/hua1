@@ -5,6 +5,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "core/id_generator.h"
 #include "core/linked_list.h"
 #include "core/operation_result.h"
 #include "core/types.h"
@@ -47,7 +48,8 @@ class RegistrationService {
 public:
     using TimestampProvider = std::function<std::string()>;
 
-    RegistrationService() = default;
+    explicit RegistrationService(core::IdGenerator* id_generator = nullptr);
+    void SetIdGenerator(core::IdGenerator* id_generator);
     void SetTimestampProvider(TimestampProvider provider);
     void ClearDoctorSchedules();
     void SetDoctorHourSchedule(const string& doctor_id,
@@ -100,6 +102,7 @@ private:
     mutable size_t hospital_daily_limit_ = 500;
     mutable size_t doctor_daily_limit_ = 20;
     mutable size_t patient_daily_limit_ = 3;
+    core::IdGenerator* id_generator_ = nullptr;
     TimestampProvider timestamp_provider_;
 };
 

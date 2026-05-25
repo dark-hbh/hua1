@@ -66,7 +66,7 @@ SimpleFileStore::SimpleFileStore(string base_dir) : base_dir_(move(base_dir)) {
 }
 
 core::ErrorCode SimpleFileStore::Save(const FileRecord& record, FileSummary* summary) const {
-    ofstream out(JoinPath(base_dir_, record.file_name), ios::trunc);
+    ofstream out(JoinPath(base_dir_, record.file_name), ios::trunc | ios::binary);
     if (!out) {
         return core::ErrorCode::kPersistenceFailure;
     }
@@ -81,7 +81,7 @@ core::ErrorCode SimpleFileStore::Save(const FileRecord& record, FileSummary* sum
 }
 
 optional<FileRecord> SimpleFileStore::Load(const string& file_name, FileSummary* summary) const {
-    ifstream in(JoinPath(base_dir_, file_name));
+    ifstream in(JoinPath(base_dir_, file_name), ios::binary);
     if (!in) {
         return nullopt;
     }

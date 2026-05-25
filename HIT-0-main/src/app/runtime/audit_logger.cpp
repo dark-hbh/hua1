@@ -22,7 +22,7 @@ using namespace std;
 namespace {
 
 constexpr const char* kAuditLogHeader =
-    "timestamp|account_id|account_name|role|action|object_type|object_id|result|message";
+    "操作时间|账号ID|账号名称|角色|动作|对象类型|对象ID|结果|说明";
 
 string SanitizeAuditField(const string& value) {
     // 审计日志使用分隔文本格式
@@ -99,6 +99,35 @@ bool EnsureParentDirectory(const string& file_path) {
 
 AuditLogger::AuditLogger(string file_path) : file_path_(std::move(file_path)) {}
 
+core::OperationResult AuditLogger::EnsureReady() const {
+    try {
+        if (!EnsureParentDirectory(file_path_)) {
+            return {core::ErrorCode::kPersistenceFailure, "failed to create audit log directory"};
+        }
+
+        ifstream existing(file_path_, ios::binary);
+        existing.seekg(0, ios::end);
+        const bool needs_header = !existing.is_open() || existing.tellg() == 0;
+        if (!needs_header) {
+            return {};
+        }
+
+        ofstream output(file_path_, ios::app | ios::binary);
+        if (!output.is_open()) {
+            return {core::ErrorCode::kPersistenceFailure, "failed to open audit log file"};
+        }
+        output << kAuditLogHeader << "\n";
+        if (!output) {
+            return {core::ErrorCode::kPersistenceFailure, "failed to append audit log"};
+        }
+        return {};
+    } catch (const exception& ex) {
+        return {core::ErrorCode::kPersistenceFailure, ex.what()};
+    } catch (...) {
+        return {core::ErrorCode::kPersistenceFailure, "failed to append audit log"};
+    }
+}
+
 core::OperationResult AuditLogger::Append(const AuditLogEntry& entry) const {
     try {
         // 审计日志为旁路功能
@@ -110,7 +139,7 @@ core::OperationResult AuditLogger::Append(const AuditLogEntry& entry) const {
         ifstream existing(file_path_, ios::binary);
         existing.seekg(0, ios::end);
         const bool needs_header = !existing.is_open() || existing.tellg() == 0;
-        ofstream output(file_path_, ios::app);
+        ofstream output(file_path_, ios::app | ios::binary);
         if (!output.is_open()) {
             return {core::ErrorCode::kPersistenceFailure, "failed to open audit log file"};
         }

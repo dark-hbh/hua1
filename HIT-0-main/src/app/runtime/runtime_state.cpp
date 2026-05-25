@@ -1,6 +1,7 @@
 #include "app/runtime/runtime_state.h"
 
 #include <algorithm>
+#include <fstream>
 #include <unordered_set>
 #include <utility>
 
@@ -123,10 +124,50 @@ bool LoadDoctorSchedulesFromSeed(RuntimeState* state) {
     return true;
 }
 
+vector<persistence::FileRecord> LoadSeedRuntimeRecords() {
+    persistence::SimpleFileStore seed_store(kSeedDataDir);
+    persistence::FileIoSummary summary;
+    return seed_store.LoadAll({"patients.txt",
+                               "doctors.txt",
+                               "registrations.txt",
+                               "consultations.txt",
+                               "exams.txt",
+                               "prescriptions.txt",
+                               "drugs.txt",
+                               "stock_ins.txt",
+                               "drug_returns.txt",
+                               "wards.txt",
+                               "beds.txt",
+                               "inpatients.txt",
+                               "doctor_schedule_slots.txt"},
+                              &summary);
+}
+
+bool CopySeedFilesToRuntime(const vector<string>& file_names, const string& runtime_dir) {
+    for (const auto& file_name : file_names) {
+        const string source = string(kSeedDataDir) + "/" + file_name;
+        const string target = runtime_dir + "/" + file_name;
+
+        ifstream in(source, ios::binary);
+        if (!in.is_open()) {
+            return false;
+        }
+        ofstream out(target, ios::binary | ios::trunc);
+        if (!out.is_open()) {
+            return false;
+        }
+        out << in.rdbuf();
+        if (!out) {
+            return false;
+        }
+    }
+    return true;
+}
+
 }  // 匿名命名空间
 
 RuntimeState::RuntimeState(bool persistence)
-    : registration_service(),
+    : registration_service(&id_generator),
       consultation_service(&id_generator),
       inpatient_service(&id_generator),
       inventory_service(&id_generator),
@@ -147,8 +188,10 @@ RuntimeState::RuntimeState(bool persistence)
     }
     const auto load_result = LoadRuntimeData();
     if (!load_result.Ok()) {
-        ResetToSeedData();
-        SaveRuntimeData();
+        InitializeRuntimeFromSeed();
+        EnsureAuditLogReady();
+    } else {
+        EnsureAuditLogReady();
     }
 }
 
@@ -219,6 +262,31 @@ void RuntimeState::ResetToSeedData() {
 
 string RuntimeState::NextTimestamp() {
     return clock.NowSecond();
+}
+
+core::OperationResult RuntimeState::InitializeRuntimeFromSeed() {
+    const vector<string> file_names = {"patients.txt",
+                                       "doctors.txt",
+                                       "registrations.txt",
+                                       "consultations.txt",
+                                       "exams.txt",
+                                       "prescriptions.txt",
+                                       "drugs.txt",
+                                       "stock_ins.txt",
+                                       "drug_returns.txt",
+                                       "wards.txt",
+                                       "beds.txt",
+                                       "inpatients.txt",
+                                       "doctor_schedule_slots.txt",
+                                       "departments.txt"};
+    if (!CopySeedFilesToRuntime(file_names, kRuntimeDataDir)) {
+        return {core::ErrorCode::kPersistenceFailure, "runtime data save failed"};
+    }
+    return LoadRuntimeData();
+}
+
+core::OperationResult RuntimeState::EnsureAuditLogReady() {
+    return audit_logger.EnsureReady();
 }
 
 }  // namespace hospital::app::runtime

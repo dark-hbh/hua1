@@ -216,7 +216,6 @@ bool ParseDoctorsFile(const string& path, SeedDataSet* data, core::OperationResu
         doctor.name = Trim(parts[1]);
         doctor.department = Trim(parts[2]);
         doctor.title = Trim(parts[3]);
-        doctor.schedule.clear();
         if (doctor.id.empty() || doctor.name.empty() || doctor.department.empty()) {
             AddWarning(&data->summary, path + ":" + to_string(line.line_number) + " 已跳过：医生字段为空");
             continue;

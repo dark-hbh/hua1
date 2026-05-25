@@ -48,7 +48,6 @@ struct Doctor {
     string name;
     string department;
     string title;
-    string schedule;
 };
 
 struct Drug {

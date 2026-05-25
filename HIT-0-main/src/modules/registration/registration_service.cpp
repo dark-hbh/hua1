@@ -1,10 +1,7 @@
 #include "modules/registration/registration_service.h"
 
 #include <algorithm>
-#include <cctype>
-#include <iomanip>
 #include <optional>
-#include <sstream>
 #include <utility>
 
 #include "core/time_utils.h"
@@ -17,8 +14,6 @@ namespace {
 
 constexpr const char* kEmergencyDepartment = "EMERGENCY";
 
-// 以下为挂号辅助判断函数
-// 统一判断哪些挂号仍占用号源
 string ResolveDepartment(const domain::Registration& registration,
                          const unordered_map<string, string>& registration_departments) {
     const auto found = registration_departments.find(registration.id);
@@ -56,45 +51,10 @@ core::TimeSlot DeriveSlotByHour(int start_hour) {
     return start_hour < 12 ? core::TimeSlot::kMorning : core::TimeSlot::kAfternoon;
 }
 
-string BuildDepartmentCode(const string& doctor_id, const string& department) {
-    if (doctor_id.size() >= 2) {
-        return doctor_id.substr(0, 2);
-    }
-    if (department.size() >= 2) {
-        return department.substr(0, 2);
-    }
-    return "UN";
-}
-
-string BuildDoctorSuffix(const string& doctor_id) {
-    if (doctor_id.size() >= 3) {
-        return doctor_id.substr(doctor_id.size() - 3);
-    }
-    if (doctor_id.empty()) {
-        return "000";
-    }
-    if (doctor_id.size() == 1) {
-        return "00" + doctor_id;
-    }
-    return "0" + doctor_id;
-}
-
 bool RegistrationIdExists(const string& id, const core::LinkedList<domain::Registration>& registrations) {
     return any_of(registrations.begin(), registrations.end(), [&](const domain::Registration& reg) {
         return reg.id == id;
     });
-}
-
-string BuildRegistrationId(const CreateRegistrationInput& input, int daily_sequence) {
-    // 挂号编号使用固定可读格式
-    // 便于展示和追踪编号来源
-    ostringstream oss;
-    oss << BuildDepartmentCode(input.doctor_id, input.department)
-        << input.date.substr(5, 2)
-        << input.date.substr(8, 2)
-        << setw(3) << setfill('0') << daily_sequence
-        << BuildDoctorSuffix(input.doctor_id);
-    return oss.str();
 }
 
 optional<int> ParseHourToken(const string& token) {
@@ -203,7 +163,13 @@ optional<string> FindLeastBusyEmergencyDoctorForHour(
     return candidates.front().first;
 }
 
-}  // 匿名命名空间
+}  // namespace
+
+RegistrationService::RegistrationService(core::IdGenerator* id_generator) : id_generator_(id_generator) {}
+
+void RegistrationService::SetIdGenerator(core::IdGenerator* id_generator) {
+    id_generator_ = id_generator;
+}
 
 void RegistrationService::SetTimestampProvider(TimestampProvider provider) {
     timestamp_provider_ = std::move(provider);
@@ -248,6 +214,9 @@ core::OperationResult RegistrationService::Create(const CreateRegistrationInput&
     if (registrations == nullptr) {
         return {core::ErrorCode::kInvalidInput, "挂号记录存储未初始化"};
     }
+    if (id_generator_ == nullptr) {
+        return {core::ErrorCode::kInvalidInput, "挂号编号生成器未初始化"};
+    }
     if (raw_input.emergency && !raw_input.allow_scheduled_emergency_for_import) {
         return {core::ErrorCode::kInvalidInput, "急诊挂号请使用急诊登记流程"};
     }
@@ -270,8 +239,6 @@ core::OperationResult RegistrationService::Create(const CreateRegistrationInput&
     CreateRegistrationInput input = raw_input;
     input.slot = DeriveSlotByHour(input.slot_start_hour);
 
-    // 这里一次性统计所有约束
-    // 保证判断基于同一份数据快照
     const auto schedule_it = doctor_hour_schedules_.find(BuildHourScheduleKey(input.doctor_id, input.date, input.slot_start_hour));
     if (schedule_it == doctor_hour_schedules_.end() || !schedule_it->second.active) {
         return {core::ErrorCode::kConflict, "医生在所选日期和小时段没有排班"};
@@ -281,7 +248,7 @@ core::OperationResult RegistrationService::Create(const CreateRegistrationInput&
     }
 
     const string schedule_department = schedule_it->second.department_code;
-    const bool is_emergency_doctor = schedule_department == "EMERGENCY";
+    const bool is_emergency_doctor = schedule_department == kEmergencyDepartment;
     if (schedule_department.empty()) {
         return {core::ErrorCode::kConflict, "医生排班缺少科室信息"};
     }
@@ -344,15 +311,9 @@ core::OperationResult RegistrationService::Create(const CreateRegistrationInput&
         return {core::ErrorCode::kConflict, "患者当日已挂过同一科室号源"};
     }
 
-    int daily_sequence = static_cast<int>(count_if(registrations->begin(), registrations->end(), [&](const domain::Registration& reg) {
-        return reg.date == input.date;
-    })) + 1;
-    // 如果序号冲突
-    // 则继续递增并重试
-    string registration_id = BuildRegistrationId(input, daily_sequence);
+    string registration_id = id_generator_->Next("REG");
     while (RegistrationIdExists(registration_id, *registrations)) {
-        ++daily_sequence;
-        registration_id = BuildRegistrationId(input, daily_sequence);
+        registration_id = id_generator_->Next("REG");
     }
 
     domain::Registration registration;
@@ -381,6 +342,9 @@ core::OperationResult RegistrationService::CreateEmergency(const CreateEmergency
     if (registrations == nullptr) {
         return {core::ErrorCode::kInvalidInput, "挂号记录存储未初始化"};
     }
+    if (id_generator_ == nullptr) {
+        return {core::ErrorCode::kInvalidInput, "挂号编号生成器未初始化"};
+    }
     if (input.patient_id.empty()) {
         return {core::ErrorCode::kInvalidInput, "挂号信息不完整"};
     }
@@ -400,24 +364,9 @@ core::OperationResult RegistrationService::CreateEmergency(const CreateEmergency
         return {core::ErrorCode::kConflict, "当前无急诊值班医生"};
     }
 
-    CreateRegistrationInput build_input;
-    build_input.patient_id = input.patient_id;
-    build_input.doctor_id = doctor_id.value();
-    build_input.date = date;
-    build_input.department = kEmergencyDepartment;
-    build_input.emergency = true;
-    build_input.slot_start_hour = start_hour;
-    build_input.slot_end_hour = end_hour;
-    build_input.slot = DeriveSlotByHour(start_hour);
-    build_input.allow_scheduled_emergency_for_import = true;
-
-    int daily_sequence = static_cast<int>(count_if(registrations->begin(), registrations->end(), [&](const domain::Registration& reg) {
-        return reg.date == build_input.date;
-    })) + 1;
-    string registration_id = BuildRegistrationId(build_input, daily_sequence);
+    string registration_id = id_generator_->Next("REG");
     while (RegistrationIdExists(registration_id, *registrations)) {
-        ++daily_sequence;
-        registration_id = BuildRegistrationId(build_input, daily_sequence);
+        registration_id = id_generator_->Next("REG");
     }
 
     domain::Registration registration;
@@ -560,7 +509,6 @@ vector<domain::Registration> RegistrationService::QueueForHour(const string& doc
     }
     return result;
 }
-
 
 core::OperationResult RegistrationService::RegisterPatient(const domain::Patient& patient,
                                                            core::LinkedList<domain::Patient>* patients) const {

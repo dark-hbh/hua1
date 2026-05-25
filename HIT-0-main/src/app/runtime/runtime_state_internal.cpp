@@ -209,6 +209,10 @@ void ReseedGeneratorFromCurrentData(RuntimeState* state) {
     for (const auto& patient : state->patients) {
         p_max = max(p_max, ExtractCounterByPrefix(patient.id, "P"));
     }
+    uint64_t reg_max = 0;
+    for (const auto& registration : state->registrations) {
+        reg_max = max(reg_max, ExtractCounterByPrefix(registration.id, "REG"));
+    }
     uint64_t cons_max = 0;
     for (const auto& consultation : state->consultations) {
         cons_max = max(cons_max, ExtractCounterByPrefix(consultation.id, "CONS"));
@@ -234,6 +238,7 @@ void ReseedGeneratorFromCurrentData(RuntimeState* state) {
         drug_return_max = max(drug_return_max, ExtractCounterByPrefix(record.id, "DRET"));
     }
     state->id_generator.Seed("P", p_max);
+    state->id_generator.Seed("REG", reg_max);
     state->id_generator.Seed("CONS", cons_max);
     state->id_generator.Seed("RX", rx_max);
     state->id_generator.Seed("EXAM", exam_max);

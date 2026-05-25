@@ -31,6 +31,7 @@ using hospital::app::runtime::ReadRequiredText;
 using hospital::app::runtime::RunPatientPortalEntry;
 using hospital::app::runtime::RunPatientViewMenu;
 using hospital::app::runtime::RuntimeState;
+using hospital::app::runtime::SaveAccountPasswords;
 
 struct RuntimeRiskSummary {
     size_t low_stock = 0;
@@ -68,6 +69,7 @@ string DisplayMenuLabel(const string& label) {
     if (label == "inventory-bed") return "药房库存与发药管理";
     if (label == "reports") return "报表查询中心";
     if (label == "data-io") return "数据导入、保存与读取";
+    if (label == "doctor-management") return "医生管理";
     if (label == "department-clinic") return "看诊、检查与处方管理";
     if (label == "prescription-dispense") return "药房库存与发药管理";
     if (label == "department-reports") return "报表查询中心";
@@ -76,6 +78,7 @@ string DisplayMenuLabel(const string& label) {
     if (label == "my-fees") return "查看我的费用清单";
     if (label == "my-inpatient") return "查看我的住院记录";
     if (label == "my-timeline") return "查看我的就医时间线";
+    if (label == "change-password") return "修改密码";
     if (label == "back") return "返回";
     return label;
 }
@@ -120,6 +123,53 @@ void AppendAuditWarning(ostream& out, const core::OperationResult& result) {
     if (!result.Ok()) {
         out << "警告：写入审计日志失败：" << hospital::app::runtime::LocalizeConsoleMessage(result.message) << "\n";
     }
+}
+
+bool HandleChangePassword(RuntimeState& state,
+                          modules::auth::AuthService& auth_service,
+                          istream& in,
+                          ostream& out) {
+    const optional<domain::Account> current = auth_service.CurrentAccount();
+    if (!current.has_value()) {
+        out << "尚未登录，无法修改密码。\n";
+        return true;
+    }
+
+    const string current_password = ReadRequiredText(in, out, "请输入当前密码：");
+    if (current_password.empty()) return false;
+    const string new_password = ReadRequiredText(in, out, "请输入新密码：");
+    if (new_password.empty()) return false;
+    const string confirm_password = ReadRequiredText(in, out, "请再次输入新密码：");
+    if (confirm_password.empty()) return false;
+    if (new_password != confirm_password) {
+        const core::OperationResult mismatch{core::ErrorCode::kInvalidInput, "两次输入的新密码不一致"};
+        AppendAuditWarning(out, state.AppendAuditLog(&current.value(), "CHANGE_PASSWORD", "ACCOUNT", current->id, mismatch));
+        out << "修改失败：" << mismatch.message << "\n";
+        return true;
+    }
+
+    const auto result = auth_service.ChangeCurrentPassword(current_password, new_password);
+    if (!result.Ok()) {
+        AppendAuditWarning(out, state.AppendAuditLog(&current.value(), "CHANGE_PASSWORD", "ACCOUNT", current->id, result));
+        out << "修改失败：" << result.message << "\n";
+        return true;
+    }
+    const vector<domain::Account>* accounts = auth_service.Accounts();
+    if (accounts == nullptr || !SaveAccountPasswords(*accounts)) {
+        const core::OperationResult persist_failure{core::ErrorCode::kPersistenceFailure, "密码文件保存失败"};
+        AppendAuditWarning(out,
+                           state.AppendAuditLog(&current.value(),
+                                                "CHANGE_PASSWORD",
+                                                "ACCOUNT",
+                                                current->id,
+                                                persist_failure));
+        out << "修改失败：" << persist_failure.message << "\n";
+        return true;
+    }
+
+    AppendAuditWarning(out, state.AppendAuditLog(&current.value(), "CHANGE_PASSWORD", "ACCOUNT", current->id, result));
+    out << "密码修改成功。\n";
+    return true;
 }
 
 }  // 匿名命名空间
@@ -211,6 +261,8 @@ int RunConsoleApp(istream& in, ostream& out) {
         else if (label == "inpatient") ok = RunInpatientMenu(state, in, out, current.value());
         else if (label == "reports" || label == "department-reports") ok = RunReportsMenu(state, in, out, current.value());
         else if (label == "data-io") ok = RunDataIoMenu(state, in, out, current.value());
+        else if (label == "doctor-management") ok = RunDoctorManagementMenu(state, &accounts, in, out, current.value());
+        else if (label == "change-password") ok = HandleChangePassword(state, auth_service, in, out);
         else if (label == "my-registrations" || label == "my-consultations" || label == "my-fees" ||
                  label == "my-inpatient" || label == "my-timeline") {
             ok = RunPatientViewMenu(state, in, out, current.value(), label);

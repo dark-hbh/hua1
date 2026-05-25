@@ -1,6 +1,7 @@
 #include "app/runtime/console_patient.h"
 
 #include <fstream>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -32,18 +33,6 @@ domain::Account* FindAccount(vector<domain::Account>* accounts, const string& ac
         }
     }
     return nullptr;
-}
-
-bool AppendAccountPasswordHash(const string& account_id, const string& password_md5) {
-    if (account_id.empty() || !modules::auth::IsMd5Hex(password_md5)) {
-        return false;
-    }
-    ofstream output(kAccountPasswordPath, ios::app);
-    if (!output.is_open()) {
-        return false;
-    }
-    output << account_id << '|' << password_md5 << "\n";
-    return static_cast<bool>(output);
 }
 
 const domain::Patient* FindPatientByPortalKey(const RuntimeState& s, const string& patient_key) {
@@ -316,6 +305,25 @@ void ApplyAccountPasswordFile(vector<domain::Account>* accounts) {
     }
 }
 
+bool SaveAccountPasswords(const vector<domain::Account>& accounts) {
+    map<string, string> hashes_by_account;
+    for (const auto& account : accounts) {
+        if (account.id.empty() || !modules::auth::IsMd5Hex(account.password_md5)) {
+            continue;
+        }
+        hashes_by_account[account.id] = account.password_md5;
+    }
+
+    ofstream output(kAccountPasswordPath, ios::trunc | ios::binary);
+    if (!output.is_open()) {
+        return false;
+    }
+    for (const auto& entry : hashes_by_account) {
+        output << entry.first << '|' << entry.second << "\n";
+    }
+    return static_cast<bool>(output);
+}
+
 bool RunPatientPortalEntry(RuntimeState& state,
                            modules::auth::AuthService& auth_service,
                            istream& in,
@@ -383,7 +391,8 @@ bool RunPatientPortalEntry(RuntimeState& state,
             PrintResult(out, "注册患者门户账号", account_result);
             return true;
         }
-        if (!AppendAccountPasswordHash(patient.id, modules::auth::Md5Hex(initial_password))) {
+        const vector<domain::Account>* accounts = auth_service.Accounts();
+        if (accounts == nullptr || !SaveAccountPasswords(*accounts)) {
             out << "保存患者密码摘要失败。\n";
             return true;
         }

@@ -21,9 +21,12 @@ public:
     core::OperationResult RegisterPatientAccount(const string& patient_id,
                                                  const string& patient_name,
                                                  const string& initial_password);
+    core::OperationResult ChangeCurrentPassword(const string& current_password,
+                                                const string& new_password);
     bool HasAccount(const string& account_id) const;
     void Logout();
     vector<pair<int, string>> BuildMainMenu() const;
+    const vector<domain::Account>* Accounts() const;
     optional<domain::Account> CurrentAccount() const;
 
 private:

@@ -35,5 +35,10 @@ bool RunDataIoMenu(RuntimeState& s,
                    std::istream& in,
                    std::ostream& out,
                    const domain::Account& account);
+bool RunDoctorManagementMenu(RuntimeState& s,
+                             std::vector<domain::Account>* accounts,
+                             std::istream& in,
+                             std::ostream& out,
+                             const domain::Account& account);
 
 }  // namespace hospital::app::runtime

@@ -65,6 +65,28 @@ domain::InpatientRecord* FindRecord(const string& inpatient_id, core::LinkedList
     return nullptr;
 }
 
+bool IsOpenInpatientStatus(core::InpatientStatus status) {
+    return status == core::InpatientStatus::kAdmitted ||
+        status == core::InpatientStatus::kPendingDischarge;
+}
+
+bool HasOpenInpatientRecord(const string& patient_id,
+                            const string& consultation_id,
+                            const core::LinkedList<domain::InpatientRecord>& records) {
+    for (const auto& record : records) {
+        if (!IsOpenInpatientStatus(record.status)) {
+            continue;
+        }
+        if (record.patient_id == patient_id) {
+            return true;
+        }
+        if (!consultation_id.empty() && record.consultation_id == consultation_id) {
+            return true;
+        }
+    }
+    return false;
+}
+
 int CountStayDays(const domain::InpatientRecord& record) {
     if (!record.actual_discharge_at.empty()) {
         return core::CountStayDaysByDateRange(record.admitted_at, record.actual_discharge_at);
@@ -230,6 +252,9 @@ core::OperationResult InpatientService::AdmitInternal(const AdmitRequest& reques
         if (consultation->patient_id != request.patient_id) {
             return {core::ErrorCode::kConflict, "看诊记录与患者不匹配"};
         }
+    }
+    if (HasOpenInpatientRecord(request.patient_id, request.consultation_id, *records)) {
+        return {core::ErrorCode::kConflict, "该患者已入院，无需重复办理"};
     }
     domain::Bed* bed = SelectBedForAdmission(request, wards, beds);
     if (bed == nullptr) {

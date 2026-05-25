@@ -25,6 +25,7 @@ class AuditLogger {
 public:
     explicit AuditLogger(std::string file_path);
 
+    core::OperationResult EnsureReady() const;
     core::OperationResult Append(const AuditLogEntry& entry) const;
     std::vector<std::string> Tail(std::size_t max_lines) const;
 

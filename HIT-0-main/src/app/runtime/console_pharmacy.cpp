@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <istream>
+#include <optional>
 #include <ostream>
 #include <vector>
 
@@ -56,6 +57,19 @@ vector<PendingPrescriptionOption> BuildPendingPrescriptionOptions(const RuntimeS
     return rows;
 }
 
+optional<string> ResolveDrugIdFromInput(RuntimeState& s,
+                                        const string& input_key,
+                                        istream& in,
+                                        ostream& out) {
+    if (input_key.empty()) {
+        return nullopt;
+    }
+    if (s.inventory_service.FindDrugById(input_key, s.drugs) != nullptr) {
+        return input_key;
+    }
+    return SelectDrugIdByKeyword(s.drugs, input_key, in, out);
+}
+
 void PrintLowStockList(RuntimeState& s, ostream& out) {
     const auto lows = s.inventory_service.TopLowStock(s.drugs, 20);
     out << "[低库存预警]\n";
@@ -64,7 +78,8 @@ void PrintLowStockList(RuntimeState& s, ostream& out) {
         return;
     }
     for (size_t i = 0; i < lows.size(); ++i) {
-        out << (i + 1) << ". 药品：" << (lows[i].generic_name.empty() ? lows[i].name : lows[i].generic_name)
+        out << (i + 1) << ". 药品："
+            << (lows[i].generic_name.empty() ? lows[i].name : lows[i].generic_name)
             << "（" << lows[i].id << "）"
             << " | 库存=" << lows[i].stock
             << " | 预警阈值=" << lows[i].low_stock_threshold << "\n";
@@ -75,17 +90,13 @@ void PrintStockInHistory(RuntimeState& s, istream& in, ostream& out) {
     const string keyword = ReadRequiredText(in, out, "请输入药品编号或关键字：");
     if (keyword.empty()) return;
 
-    string drug_id = keyword;
-    if (s.inventory_service.FindDrugById(drug_id, s.drugs) == nullptr) {
-        const auto selected = SelectDrugIdByKeyword(s.drugs, in, out, "请输入药品关键字：");
-        if (!selected.has_value()) return;
-        drug_id = selected.value();
-    }
+    const auto drug_id = ResolveDrugIdFromInput(s, keyword, in, out);
+    if (!drug_id.has_value()) return;
 
     out << "入库历史：\n";
     int index = 1;
     for (const auto& record : s.stock_ins) {
-        if (record.drug_id != drug_id) continue;
+        if (record.drug_id != drug_id.value()) continue;
         out << index++ << ". " << record.id
             << " | 数量=" << record.quantity
             << " | 供应商=" << record.supplier
@@ -119,19 +130,18 @@ bool RunInventoryMenu(RuntimeState& s,
 
         if (choice.value() == 1) {
             const string input_key = ReadRequiredText(in, out, "请输入药品编号或关键字：");
-            if (input_key.empty()) return false;
-            string drug_id = input_key;
-            if (s.inventory_service.FindDrugById(drug_id, s.drugs) == nullptr) {
-                const auto selected = SelectDrugIdByKeyword(s.drugs, in, out, "请输入药品关键字：");
-                if (!selected.has_value()) return false;
-                drug_id = selected.value();
-            }
+            if (input_key.empty()) continue;
+
+            const auto drug_id = ResolveDrugIdFromInput(s, input_key, in, out);
+            if (!drug_id.has_value()) continue;
+
             const auto qty = ReadSignedInt(in, out, "请输入入库数量：");
             if (!qty.has_value()) return false;
             const string supplier = ReadRequiredText(in, out, "请输入供应商：");
-            const auto result = s.inventory_service.StockIn({drug_id, qty.value(), supplier, account.id}, &s.drugs, &s.stock_ins);
+            const auto result =
+                s.inventory_service.StockIn({drug_id.value(), qty.value(), supplier, account.id}, &s.drugs, &s.stock_ins);
             PrintResult(out, "药品入库", result);
-            AppendAuditWarning(out, s.AppendAuditLog(&account, "STOCK_IN_DRUG", "DRUG", drug_id, result));
+            AppendAuditWarning(out, s.AppendAuditLog(&account, "STOCK_IN_DRUG", "DRUG", drug_id.value(), result));
             if (result.Ok()) s.PersistIfEnabled();
             continue;
         }
